@@ -51,6 +51,7 @@
     .seg { flex: 1; padding: 12px 0; border: 1px solid #ccd4dc; background: #fff; border-radius: 8px; font-size: 15px; cursor: pointer; color: #555; }
     .seg.segon { background: #3577e5; color: #fff; border-color: #3577e5; font-weight: bold; }
     .orange { background: #e8860c; }
+    .teal { background: #0f8a8a; }
     .midbtn { padding: 13px; font-size: 16px; }
     a.miss { color: #e8860c; font-weight: bold; text-decoration: underline; }
   </style>
@@ -81,7 +82,29 @@
     <div class="sub" id="applyUser"></div>
     <button class="bigbtn blue" onclick="showLeave()">🏖 有休申請</button>
     <button class="bigbtn orange" onclick="showFix()">🕘 押し忘れの申請</button>
-    <div class="sub">押し忘れの申請は、出勤・退勤を押し忘れた日の本当の時刻を送ります。管理者が確認したら出勤簿に反映されます。</div>
+    <button class="bigbtn teal" onclick="showTrip()">✈ 出張の申請（泊まり）</button>
+    <div class="sub">押し忘れの申請は、出勤・退勤を押し忘れた日の本当の時刻を送ります。出張の申請は、泊まりの出張があったとき（行く前でも後でも）に送ります。どちらも管理者が確認したら反映されます。</div>
+  </div>
+
+  <div id="viewTrip" class="card hidden">
+    <h1>✈ 出張の申請</h1>
+    <div class="sub" id="tripUser"></div>
+    <div class="status">泊まりの出張を申請してください（日帰りは対象外です）。行く前でも、帰ってきた後でも送れます。管理者が確認したら出張手当がつきます。</div>
+    <label>最初に泊まる日</label>
+    <input type="date" id="tripDate">
+    <label>泊数</label>
+    <div class="segrow">
+      <button type="button" class="seg" onclick="addTripNights(-1)">－</button>
+      <div class="seg" id="tripNightsText" style="font-weight:bold;color:#222;cursor:default">1 泊</div>
+      <button type="button" class="seg" onclick="addTripNights(1)">＋</button>
+    </div>
+    <label>行き先 (任意)</label>
+    <input type="text" id="tripPlace" placeholder="例: 宮古島">
+    <label>メモ (任意)</label>
+    <input type="text" id="tripNote" placeholder="例: ○○工事">
+    <div style="height:14px"></div>
+    <button class="bigbtn teal" id="tripBtn" onclick="doTrip()">この内容で申請する</button>
+    <div class="status ok hidden" id="tripResult"></div>
   </div>
 
   <div id="viewPunch" class="card hidden">
@@ -158,7 +181,7 @@
     var MODE = '';
     try {
       var qs = decodeURIComponent(window.location.search || '');
-      var mm = qs.match(/mode=(in|out|leave|report|fix|apply)/);
+      var mm = qs.match(/mode=(in|out|leave|report|fix|apply|trip)/);
       if (mm) MODE = mm[1];
     } catch (e) {}
 
@@ -175,7 +198,7 @@
 
     function $(id) { return document.getElementById(id); }
     function show(id) {
-      var ids = ['viewLoading', 'viewError', 'viewHome', 'viewPunch', 'viewApply', 'viewLeave', 'viewFix', 'viewReport'];
+      var ids = ['viewLoading', 'viewError', 'viewHome', 'viewPunch', 'viewApply', 'viewTrip', 'viewLeave', 'viewFix', 'viewReport'];
       for (var i = 0; i < ids.length; i++) { $(ids[i]).classList.add('hidden'); }
       $(id).classList.remove('hidden');
     }
@@ -230,6 +253,7 @@
       else if (MODE === 'leave') { $('applyUser').textContent = userLine(); show('viewApply'); }
       else if (MODE === 'report') { showReport(); }
       else if (MODE === 'fix') { showFix(); }
+      else if (MODE === 'trip') { showTrip(); }
       else if (MODE === 'apply') { $('applyUser').textContent = userLine(); show('viewApply'); }
       else { $('homeUser').textContent = userLine(); show('viewHome'); }
     }
@@ -366,6 +390,43 @@
       });
     }
 
+    /* ---------- 出張の申請 (泊まり。管理者が承認したら出張手当がつく) ---------- */
+    var tripNights = 1;
+    function addTripNights(diff) {
+      tripNights = Math.max(1, Math.min(31, tripNights + diff));
+      $('tripNightsText').textContent = tripNights + ' 泊';
+    }
+    function showTrip() {
+      $('tripUser').textContent = userLine();
+      var d = new Date();
+      $('tripDate').value = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
+      tripNights = 1;
+      addTripNights(0);
+      $('tripPlace').value = '';
+      $('tripNote').value = '';
+      $('tripResult').classList.add('hidden');
+      $('tripBtn').disabled = false;
+      show('viewTrip');
+      window.scrollTo(0, 0);
+    }
+    function doTrip() {
+      var date = $('tripDate').value;
+      if (!date) { alert('最初に泊まる日を選択してください。'); return; }
+      $('tripBtn').disabled = true;
+      api({
+        action: 'trip', userId: profile.userId, displayName: profile.displayName,
+        date: date, nights: tripNights, place: $('tripPlace').value.trim(), note: $('tripNote').value.trim()
+      }).then(function (res) {
+        if (!res || res.ok === false) throw new Error(res && res.message ? res.message : '申請できませんでした');
+        $('tripResult').textContent = '✅ ' + res.message;
+        $('tripResult').classList.remove('hidden');
+        setTimeout(function () { try { woff.closeWindow(); } catch (e) {} }, 2500);
+      }).catch(function (err) {
+        alert('申請できませんでした: ' + err.message);
+        $('tripBtn').disabled = false;
+      });
+    }
+
     /* ---------- 出勤簿 ---------- */
     function showReport() {
       $('reportUser').textContent = userLine();
@@ -394,6 +455,7 @@
       $('sumLeave').textContent = rep.summary.leaveDays + '日';
       $('sumRemain').textContent = (rep.summary.leaveRemaining === null || rep.summary.leaveRemaining === undefined) ? '-' : rep.summary.leaveRemaining + '日';
       $('sumHours').textContent = rep.summary.totalHours;
+      var tripCount = 0;
       var html = '<table><tr><th>日</th><th>曜</th><th>出勤</th><th>退勤</th><th>時間</th></tr>';
       rep.rows.forEach(function (r) {
         var cls = r.leave ? 'leave' : (r.w === '土' ? 'sat' : (r.w === '日' ? 'sun' : ''));
@@ -404,9 +466,12 @@
         var outText = r.leave ? '-' : (r.out || (r.in ? miss('out') : '-'));
         html += '<tr class="' + cls + '">' +
           '<td>' + r.d + '</td><td>' + r.w + '</td>' +
-          '<td>' + inText + '</td><td>' + outText + '</td><td>' + (r.hours || '-') + (r.fix ? ' ✎' : '') + '</td></tr>';
+          '<td>' + inText + '</td><td>' + outText + '</td><td>' + (r.hours || '-') + (r.fix ? ' ✎' : '') + (r.tripNight ? ' ✈' : '') + '</td></tr>';
+        if (r.tripNight) tripCount++;
       });
-      html += '</table><div class="sub" style="margin-top:8px">「未打刻」を押すと、その日の押し忘れを申請できます。✎ = 申請で直した日</div>';
+      html += '</table>';
+      if (tripCount > 0) html += '<div class="status" style="margin-top:10px">✈ 今月の出張: ' + tripCount + ' 泊（承認済み）</div>';
+      html += '<div class="sub" style="margin-top:8px">「未打刻」を押すと、その日の押し忘れを申請できます。✎ = 申請で直した日　✈ = 出張で泊まった日</div>';
       $('reportBody').innerHTML = html;
     }
   </script>
